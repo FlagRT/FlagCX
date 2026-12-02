@@ -126,3 +126,23 @@ Qualification on the locked P800 v2 base (`cac5ddae5f62`, vendor torch
 Both journals ended on the first FP32 SUM (8 elements, repeat 0). The 85 s
 launcher limit plus 5 s kill grace expired; neither worker recorded a checked
 operation. No accelerator pass or underlying driver fix is claimed.
+### CPU-owner optimizer collective sequence (Ascend 910C)
+
+The full-checkpoint training consumer reduces FP32 gradients, updates a
+host-resident master on the owning rank, then broadcasts BF16 working weights.
+Run `sharded_optimizer_collectives.py` with two local workers, a fresh output
+directory and an outer timeout. The owner alternates. Each rank verifies every
+element against a CPU formula (including the 17-element tail after an 8 Mi
+element chunk), followed by a MAX reduction. The test has no model or
+runtime-team dependency.
+
+```sh
+timeout 180 python -m torch.distributed.run --standalone --nproc-per-node=2 \
+  test/regression/training_consumer/sharded_optimizer_collectives.py \
+  --backend flagcx --out /results/sharded-owner
+```
+
+On two Ascend910_9382 devices, the locked extension `b189f3fe2df5` returned
+exact results at sizes 1, 4,097 and 8,388,625. Both rank digests matched the
+CPU/Gloo control at every size; slow-rank MAX returned 2. This is a collective
+regression, not a model quality or throughput result.
