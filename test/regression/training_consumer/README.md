@@ -102,3 +102,27 @@ coverage does not imply recovery after a failed collective.
 
 Model-level OneRec/DeepFM acceptance and device-prototype consumption live in
 [runtime-team's communication direction](https://github.com/FlagRT/runtime-team/tree/dev-1.0/dev/communication).
+### First-collective gate before model training
+
+In a private two-device P800 container, verify the visible UUID set against the
+selected host pair first. Use a new output directory for each launch. The
+locked Kunlun vendor PyTorch already registers the `flagcx` backend. Do not
+fall back to Gloo on device runs.
+
+```sh
+timeout -k 5 85 python -m torch.distributed.run --standalone --nproc-per-node=2 \
+  first_collective.py gate --backend flagcx &&
+python first_collective.py gate --verify
+```
+
+For a host control use `--backend gloo`. Exact FP32 sums and rank-ordered
+gathers are checked five times each at lengths 8 and 2048 (20 checks per rank).
+An `enter` without `checked` identifies the first unfinished call, not its
+root cause. Negative control: interrupt the run or omit one rank's file;
+`--verify` must exit nonzero. Successful CPU checks are not device passes.
+
+Qualification on the locked P800 v2 base (`cac5ddae5f62`, vendor torch
+2.9.0+cu129): both assigned device identities were checked in the container.
+Both journals ended on the first FP32 SUM (8 elements, repeat 0). The 85 s
+launcher limit plus 5 s kill grace expired; neither worker recorded a checked
+operation. No accelerator pass or underlying driver fix is claimed.
