@@ -1,0 +1,38 @@
+{
+  "scope": "single-node pre-training collective on two UUID-checked physical P800 devices; not model training",
+  "image_id": "sha256:cac5ddae5f62b356622858dd4f0ea0f82d489cf0cb71e7230f0f97797c25605a",
+  "launcher_timeout_seconds": 85,
+  "kill_grace_seconds": 5,
+  "exit_code": 137,
+  "ranks": [
+    {
+      "rank": 0,
+      "world_size": 2,
+      "backend": "flagcx",
+      "torch": "2.9.0+cu129",
+      "last_event": {
+        "event": "enter",
+        "op": "all_reduce",
+        "count": 8,
+        "repeat": 0
+      },
+      "completed_checks": 0,
+      "closed": false
+    },
+    {
+      "rank": 1,
+      "world_size": 2,
+      "backend": "flagcx",
+      "torch": "2.9.0+cu129",
+      "last_event": {
+        "event": "enter",
+        "op": "all_reduce",
+        "count": 8,
+        "repeat": 0
+      },
+      "completed_checks": 0,
+      "closed": false
+    }
+  ],
+  "verdict": "TIMEOUT; no completed AllReduce; root cause unresolved"
+}
