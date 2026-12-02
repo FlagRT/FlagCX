@@ -1,0 +1,51 @@
+{
+  "ranks_per_route": 2,
+  "gloo": {
+    "backend": "gloo",
+    "chip": "CPU",
+    "extension_sha256": null,
+    "sums_and_broadcasts": [
+      {
+        "elements": 1,
+        "owner": 0,
+        "weight_sha256": "0cd65a74756f9fd49c3a50100f647a91d9446331e7cc93bc83c0b9ca7e9856ab"
+      },
+      {
+        "elements": 4097,
+        "owner": 1,
+        "weight_sha256": "fdc423c51d13bbb850d2b1237679c99ccc86b11d66119cff64010b16dfb77458"
+      },
+      {
+        "elements": 8388625,
+        "owner": 0,
+        "weight_sha256": "46529241a8198e2206a75bb7b8cd776fb5196504397d7f51ac3cab656fb63711"
+      }
+    ],
+    "max_reduce": 2,
+    "closed": true
+  },
+  "flagcx": {
+    "backend": "flagcx",
+    "chip": "Ascend910_9382",
+    "extension_sha256": "b189f3fe2df5791b2c2014bd531ffefd1080520a330ee252f213d4b8ba5f1343",
+    "sums_and_broadcasts": [
+      {
+        "elements": 1,
+        "owner": 0,
+        "weight_sha256": "0cd65a74756f9fd49c3a50100f647a91d9446331e7cc93bc83c0b9ca7e9856ab"
+      },
+      {
+        "elements": 4097,
+        "owner": 1,
+        "weight_sha256": "fdc423c51d13bbb850d2b1237679c99ccc86b11d66119cff64010b16dfb77458"
+      },
+      {
+        "elements": 8388625,
+        "owner": 0,
+        "weight_sha256": "46529241a8198e2206a75bb7b8cd776fb5196504397d7f51ac3cab656fb63711"
+      }
+    ],
+    "max_reduce": 2,
+    "closed": true
+  }
+}
