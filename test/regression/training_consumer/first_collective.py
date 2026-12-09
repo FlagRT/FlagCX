@@ -85,7 +85,7 @@ def run(output, backend):
         record(log, "closed")
 
 
-def verify(output):
+def verify(output, launcher_status=None):
     backends = []
     for rank in range(2):
         rows = [json.loads(s) for s in (output / f"rank-{rank}.jsonl").read_text().splitlines()]
@@ -104,18 +104,24 @@ def verify(output):
             raise ValueError(f"rank {rank}: incomplete or inconsistent run; last event={rows[-1]}")
     if backends[0] != backends[1]:
         raise ValueError("rank backends differ")
+    if launcher_status is not None and launcher_status != 0:
+        raise ValueError(f"numeric journals complete, but launcher exited {launcher_status}")
     return {"backend": backends[0], "ranks": 2, "checks_per_rank": 20,
+            "launcher_exit_verified": launcher_status == 0,
             "scope": "host control only" if backends[0] == "gloo" else "collectives only"}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--launcher-status", type=int, help="actual torchrun exit status; use with --verify")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--backend", choices=("flagcx", "nccl", "gloo"))
     mode.add_argument("--verify", action="store_true")
     args = parser.parse_args()
+    if args.launcher_status is not None and not args.verify:
+        parser.error("--launcher-status requires --verify")
     if args.verify:
-        print(json.dumps(verify(args.output)))
+        print(json.dumps(verify(args.output, args.launcher_status)))
     else:
         run(args.output, args.backend)
