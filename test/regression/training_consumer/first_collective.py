@@ -8,6 +8,7 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+import re
 
 import torch
 import torch.distributed as dist
@@ -17,6 +18,14 @@ def record(stream, event, **fields):
     stream.write(json.dumps({"event": event, **fields}) + "\n")
     stream.flush()
     os.fsync(stream.fileno())
+
+
+def journal_failure(stream, exc, stage, metadata):
+    # Backends sometimes emit absolute paths or hostnames. Store the error class
+    # and numeric vendor code only; the private worker log retains the traceback.
+    match = re.search(r"\berror\s+code\s*[=:]\s*(\d+)\b", str(exc), re.I)
+    record(stream, "failed", stage=stage, error=type(exc).__name__,
+           vendor_code=int(match[1]) if match else None, **metadata)
 
 
 def run(output, backend):
@@ -33,29 +42,43 @@ def run(output, backend):
             torch.cuda.set_device(local)
             record(log, "bound", chip=torch.cuda.get_device_name(local))
         record(log, "opening")
-        dist.init_process_group(backend, timeout=timedelta(seconds=30))
+        try:
+            dist.init_process_group(backend, timeout=timedelta(seconds=30))
+        except Exception as exc:
+            journal_failure(log, exc, "init", {})
+            raise
+        metadata = {}
+        stage = "prepare"
         try:
             for n in (8, 2048):
                 for repeat in range(5):
+                    metadata, stage = dict(count=n, repeat=repeat), "prepare"
                     x = torch.full((n,), float(rank + repeat + 1), device=device)
                     peers = [torch.empty_like(x) for _ in range(2)]
                     for op in ("all_reduce", "all_gather"):
                         metadata = dict(op=op, count=n, repeat=repeat)
                         record(log, "enter", **metadata)
+                        stage = "prepare"
                         if op == "all_reduce":
                             reduced = x.clone()
+                            stage = "collective"
                             dist.all_reduce(reduced)
                             observed = [reduced]
                             expected = [2 * repeat + 3]
                         else:
+                            stage = "collective"
                             dist.all_gather(peers, x)
                             observed = peers
                             expected = [repeat + 1, repeat + 2]
                         # Copy back: a successful enqueue is not a completed operation.
+                        stage = "copy_or_check"
                         if not all(torch.equal(t.cpu(), torch.full((n,), float(v)))
                                    for t, v in zip(observed, expected)):
                             raise AssertionError(metadata)
                         record(log, "checked", **metadata)
+        except Exception as exc:
+            journal_failure(log, exc, stage, metadata)
+            raise
         finally:
             record(log, "closing")
             dist.destroy_process_group()
