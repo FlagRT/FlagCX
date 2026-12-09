@@ -8,6 +8,7 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+import re
 
 import torch
 import torch.distributed as dist
@@ -17,6 +18,14 @@ def record(stream, event, **fields):
     stream.write(json.dumps({"event": event, **fields}) + "\n")
     stream.flush()
     os.fsync(stream.fileno())
+
+
+def journal_failure(stream, exc, stage, metadata):
+    # Backends sometimes emit absolute paths or hostnames. Store the error class
+    # and numeric vendor code only; the private worker log retains the traceback.
+    match = re.search(r"\berror\s+code\s*[=:]\s*(\d+)\b", str(exc), re.I)
+    record(stream, "failed", stage=stage, error=type(exc).__name__,
+           vendor_code=int(match[1]) if match else None, **metadata)
 
 
 def run(output, backend):
@@ -33,36 +42,50 @@ def run(output, backend):
             torch.cuda.set_device(local)
             record(log, "bound", chip=torch.cuda.get_device_name(local))
         record(log, "opening")
-        dist.init_process_group(backend, timeout=timedelta(seconds=30))
+        try:
+            dist.init_process_group(backend, timeout=timedelta(seconds=30))
+        except Exception as exc:
+            journal_failure(log, exc, "init", {})
+            raise
+        metadata = {}
+        stage = "prepare"
         try:
             for n in (8, 2048):
                 for repeat in range(5):
+                    metadata, stage = dict(count=n, repeat=repeat), "prepare"
                     x = torch.full((n,), float(rank + repeat + 1), device=device)
                     peers = [torch.empty_like(x) for _ in range(2)]
                     for op in ("all_reduce", "all_gather"):
                         metadata = dict(op=op, count=n, repeat=repeat)
                         record(log, "enter", **metadata)
+                        stage = "prepare"
                         if op == "all_reduce":
                             reduced = x.clone()
+                            stage = "collective"
                             dist.all_reduce(reduced)
                             observed = [reduced]
                             expected = [2 * repeat + 3]
                         else:
+                            stage = "collective"
                             dist.all_gather(peers, x)
                             observed = peers
                             expected = [repeat + 1, repeat + 2]
                         # Copy back: a successful enqueue is not a completed operation.
+                        stage = "copy_or_check"
                         if not all(torch.equal(t.cpu(), torch.full((n,), float(v)))
                                    for t, v in zip(observed, expected)):
                             raise AssertionError(metadata)
                         record(log, "checked", **metadata)
+        except Exception as exc:
+            journal_failure(log, exc, stage, metadata)
+            raise
         finally:
             record(log, "closing")
             dist.destroy_process_group()
         record(log, "closed")
 
 
-def verify(output):
+def verify(output, launcher_status=None):
     backends = []
     for rank in range(2):
         rows = [json.loads(s) for s in (output / f"rank-{rank}.jsonl").read_text().splitlines()]
@@ -81,18 +104,24 @@ def verify(output):
             raise ValueError(f"rank {rank}: incomplete or inconsistent run; last event={rows[-1]}")
     if backends[0] != backends[1]:
         raise ValueError("rank backends differ")
+    if launcher_status is not None and launcher_status != 0:
+        raise ValueError(f"numeric journals complete, but launcher exited {launcher_status}")
     return {"backend": backends[0], "ranks": 2, "checks_per_rank": 20,
+            "launcher_exit_verified": launcher_status == 0,
             "scope": "host control only" if backends[0] == "gloo" else "collectives only"}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--launcher-status", type=int, help="actual torchrun exit status; use with --verify")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--backend", choices=("flagcx", "nccl", "gloo"))
     mode.add_argument("--verify", action="store_true")
     args = parser.parse_args()
+    if args.launcher_status is not None and not args.verify:
+        parser.error("--launcher-status requires --verify")
     if args.verify:
-        print(json.dumps(verify(args.output)))
+        print(json.dumps(verify(args.output, args.launcher_status)))
     else:
         run(args.output, args.backend)
