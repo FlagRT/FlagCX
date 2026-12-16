@@ -9,6 +9,24 @@ import first_collective as gate
 
 
 class FailureJournal(unittest.TestCase):
+    def test_complete_checks_do_not_hide_a_failed_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            for rank in range(2):
+                rows = [dict(event="start", backend="gloo", device="cpu", rank=rank),
+                        dict(event="opening")]
+                for count in (8, 2048):
+                    for repeat in range(5):
+                        for op in ("all_reduce", "all_gather"):
+                            for event in ("enter", "checked"):
+                                rows.append(dict(event=event, op=op, count=count, repeat=repeat))
+                rows.extend([dict(event="closing"), dict(event="closed")])
+                (dest / f"rank-{rank}.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            self.assertTrue(gate.verify(dest, 0)["launcher_exit_verified"])
+            self.assertFalse(gate.verify(dest)["launcher_exit_verified"])
+            with self.assertRaisesRegex(ValueError, "launcher exited 1"):
+                gate.verify(dest, 1)
+
     def test_failure_is_synced_before_teardown(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)
@@ -21,8 +39,10 @@ class FailureJournal(unittest.TestCase):
                     gate.run(dest, "gloo")
             log = (dest / "rank-0.jsonl").read_text()
             rows = [json.loads(line) for line in log.splitlines()]
+            self.assertGreater(rows[-2].pop("host_duration_ns"), 0)
             self.assertEqual(rows[-2], {"event": "failed", "stage": "collective",
                                         "error": "RuntimeError", "vendor_code": 702,
+                                        "rank": 0, "group": "world", "group_seq": 0, "bytes": 32,
                                         "op": "all_reduce", "count": 8, "repeat": 0})
             self.assertEqual(rows[-1]["event"], "closing")
             self.assertNotIn("private machine", log)

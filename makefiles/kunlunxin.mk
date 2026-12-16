@@ -19,4 +19,5 @@ ADAPTOR_FLAG := -DUSE_KUNLUNXIN_ADAPTOR
 
 PLATFORM_KERNEL_DIR  := flagcx/adaptor/kernel/kunlunxin
 PLATFORM_KERNEL_SRCS := $(wildcard $(PLATFORM_KERNEL_DIR)/*.$(DEVICE_FILE_EXTENSION))
-PLATFORM_EXTRA_SRCS  :=
+# The host-side device API dispatcher is referenced even without device kernels.
+PLATFORM_EXTRA_SRCS  := flagcx/adaptor/device_api/default_dev_api_backend.cc

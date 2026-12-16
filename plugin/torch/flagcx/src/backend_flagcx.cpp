@@ -275,6 +275,11 @@ bool flagcxWork::isCompleted() { return future_->completed(); }
 bool flagcxWork::isSuccess() const { return future_->hasValue(); }
 
 bool flagcxWork::wait(std::chrono::milliseconds /* unused */) {
+#ifdef USE_KUNLUNXIN_ADAPTOR
+  // XCCL runs on a private stream. Waiting on that same stream orders no
+  // consumer: make the caller's current XPytorch stream wait for the result.
+  event_->block(deviceId_);
+#else
   // Block on the COLLECTIVE stream (stream_ = getStreamByIndex(0)), not the
   // device-wide fallback: aclrtStreamWaitEvent inserts the wait into that
   // stream, and subsequent tensor ops on the same (torch_npu current) stream
@@ -284,6 +289,7 @@ bool flagcxWork::wait(std::chrono::milliseconds /* unused */) {
   // on a stream no computation uses, so DDP gradients race the allreduce
   // (observed: Qwen2.5-1.5B DDP degrades from step ~765).
   event_->block(stream_, deviceId_);
+#endif
   if (isBarrierOp_) {
     C10D_FLAGCX_CHECK(devHandle_->streamSynchronize(stream_), std::nullopt);
   }
