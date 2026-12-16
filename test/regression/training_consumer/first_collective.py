@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+from time import perf_counter_ns
 
 import torch
 import torch.distributed as dist
@@ -48,35 +49,47 @@ def run(output, backend):
             journal_failure(log, exc, "init", {})
             raise
         metadata = {}
+        started = None
         stage = "prepare"
         try:
+            seq = 0
             for n in (8, 2048):
                 for repeat in range(5):
                     metadata, stage = dict(count=n, repeat=repeat), "prepare"
                     x = torch.full((n,), float(rank + repeat + 1), device=device)
                     peers = [torch.empty_like(x) for _ in range(2)]
                     for op in ("all_reduce", "all_gather"):
-                        metadata = dict(op=op, count=n, repeat=repeat)
-                        record(log, "enter", **metadata)
                         stage = "prepare"
+                        metadata = dict(op=op, count=n, repeat=repeat, rank=rank,
+                                        group="world", group_seq=seq, bytes=n * x.element_size())
+                        seq += 1
                         if op == "all_reduce":
                             reduced = x.clone()
-                            stage = "collective"
+                        record(log, "enter", **metadata)
+                        # Host call time only, not device execution time or bandwidth.
+                        stage = "collective"
+                        started = perf_counter_ns()
+                        if op == "all_reduce":
                             dist.all_reduce(reduced)
+                            elapsed = perf_counter_ns() - started
                             observed = [reduced]
                             expected = [2 * repeat + 3]
                         else:
-                            stage = "collective"
                             dist.all_gather(peers, x)
+                            elapsed = perf_counter_ns() - started
                             observed = peers
                             expected = [repeat + 1, repeat + 2]
+                        started = None
+                        metadata["host_duration_ns"] = elapsed
                         # Copy back: a successful enqueue is not a completed operation.
                         stage = "copy_or_check"
                         if not all(torch.equal(t.cpu(), torch.full((n,), float(v)))
                                    for t, v in zip(observed, expected)):
                             raise AssertionError(metadata)
-                        record(log, "checked", **metadata)
+                        record(log, "checked", error=None, **metadata)
         except Exception as exc:
+            if started is not None:
+                metadata["host_duration_ns"] = perf_counter_ns() - started
             journal_failure(log, exc, stage, metadata)
             raise
         finally:
