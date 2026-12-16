@@ -280,6 +280,10 @@ protected:
   int status_; // 0: allocated, 1: initialized
   uint64_t activeGroupCounter_;
   std::unordered_map<int, flagcxStream_t> flagcxStreams_;
+#ifdef USE_KUNLUNXIN_ADAPTOR
+  // XPytorch owns the streams. Only their lightweight wrappers belong to us.
+  std::unordered_map<void *, flagcxStream_t> borrowedStreams_;
+#endif
   std::unordered_map<int, std::unique_ptr<flagcxEvent>> flagcxEvents_;
   flagcxDeviceHandle_t devHandle_ = nullptr;
   flagcxComm_t comm_ = nullptr;

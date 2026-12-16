@@ -68,15 +68,55 @@
       "checked_rank_events": 40,
       "launcher_exit": 1,
       "passed": false
+    },
+    {
+      "variant": "current-stream-1",
+      "backend": "flagcx",
+      "paired_operations": 20,
+      "checked_rank_events": 40,
+      "launcher_exit": 0,
+      "passed": true
+    },
+    {
+      "variant": "current-stream-2",
+      "backend": "flagcx",
+      "paired_operations": 20,
+      "checked_rank_events": 40,
+      "launcher_exit": 0,
+      "passed": true
+    },
+    {
+      "variant": "current-stream-3",
+      "backend": "flagcx",
+      "paired_operations": 20,
+      "checked_rank_events": 40,
+      "launcher_exit": 0,
+      "passed": true
     }
   ],
-  "followup": {
+  "wait_only": {
     "numeric_readback": "All 40 rank checks correct after caller-stream wait.",
     "worker_exit_signals": [
       11,
       11
     ],
     "launcher_exit": 1,
-    "counts_as_pass": false
+    "counts_as_pass": false,
+    "observed_exit_stack": [
+      "XPUContext::~XPUContext",
+      "xpytorch::xpu::api::Context::~Context",
+      "xpu_wait",
+      "libcuda.so.1 (SIGSEGV)"
+    ]
+  },
+  "current_stream": {
+    "device_events": "XPU_EVENT_KL3_ENABLE unset per shared collective baseline",
+    "verification": "Use XPytorch's current stream, release wrappers only. Three fresh launches, no bypass of worker shutdown.",
+    "training_control": "50 updates per model from 1600 rows and 8192 held out per model. Each model checked against the vendor XCCL run with identical inputs.",
+    "matched_final_weights": [
+      "dlrm",
+      "esmm",
+      "ple"
+    ]
   }
 }

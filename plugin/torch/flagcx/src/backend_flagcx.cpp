@@ -276,8 +276,7 @@ bool flagcxWork::isSuccess() const { return future_->hasValue(); }
 
 bool flagcxWork::wait(std::chrono::milliseconds /* unused */) {
 #ifdef USE_KUNLUNXIN_ADAPTOR
-  // XCCL runs on a private stream. Waiting on that same stream orders no
-  // consumer: make the caller's current XPytorch stream wait for the result.
+  // wait() can run on a different stream from the one that issued the op.
   event_->block(deviceId_);
 #else
   // Block on the COLLECTIVE stream (stream_ = getStreamByIndex(0)), not the
@@ -350,11 +349,30 @@ flagcxBackend::~flagcxBackend() {
     status_ = 0;
   }
   if (status_ == 0) {
+#ifdef USE_KUNLUNXIN_ADAPTOR
+    for (auto &entry : borrowedStreams_) {
+      devHandle_->streamFree(entry.second);
+    }
+#endif
     flagcxDeviceHandleFree(devHandle_);
   }
 }
 
 flagcxStream_t flagcxBackend::getStreamByIndex(int streamId) {
+#ifdef USE_KUNLUNXIN_ADAPTOR
+  if (streamId == 0) {
+    // XPytorch keeps thread-local contexts referring to streams used by
+    // tensor ops. A private stream destroyed at group teardown can leave
+    // the final context wait pointing at a dead stream. Borrow the current
+    // stream instead, with stable separate handles for outstanding work.
+    auto raw = at::cuda::getCurrentCUDAStream().stream();
+    auto &handle = borrowedStreams_[raw];
+    if (handle == nullptr) {
+      C10D_FLAGCX_CHECK(devHandle_->streamCopy(&handle, raw), std::nullopt);
+    }
+    return handle;
+  }
+#endif
 #ifdef USE_NVIDIA_ADAPTOR
   if (streamId == 0) {
     // 4090 line: run collectives on the CURRENT CUDA stream (PyTorch
